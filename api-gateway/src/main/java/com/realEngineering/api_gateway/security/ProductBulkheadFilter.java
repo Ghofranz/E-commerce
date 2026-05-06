@@ -1,5 +1,7 @@
 package com.realEngineering.api_gateway.security;
 
+import io.github.resilience4j.bulkhead.Bulkhead;
+import io.github.resilience4j.bulkhead.BulkheadConfig;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -8,37 +10,34 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
-
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
-import java.util.concurrent.Semaphore;
-
 @Component
 @Order(2)
 public class ProductBulkheadFilter extends OncePerRequestFilter {
-
     private static final int MAX_CONCURRENT_PRODUCT_REQUESTS = 2;
-
-    private final Semaphore productSemaphore =
-            new Semaphore(MAX_CONCURRENT_PRODUCT_REQUESTS);
-
+    private final Bulkhead productBulkhead = Bulkhead.of(
+            "productSlowBulkhead",
+            BulkheadConfig.custom()
+                    .maxConcurrentCalls(MAX_CONCURRENT_PRODUCT_REQUESTS)
+                    .maxWaitDuration(Duration.ZERO)
+                    .build()
+    );
     @Override
     protected void doFilterInternal(
             HttpServletRequest request,
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-
         String path = request.getRequestURI();
-
         if (!path.startsWith("/api/products/slow")) {
             filterChain.doFilter(request, response);
             return;
         }
+        boolean permitted = productBulkhead.tryAcquirePermission();
 
-        boolean permitAcquired = productSemaphore.tryAcquire();
-
-        if (!permitAcquired) {
+        if (!permitted) {
             response.setStatus(429);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.getWriter().write("""
@@ -55,7 +54,7 @@ public class ProductBulkheadFilter extends OncePerRequestFilter {
         try {
             filterChain.doFilter(request, response);
         } finally {
-            productSemaphore.release();
+            productBulkhead.releasePermission();
         }
     }
 }

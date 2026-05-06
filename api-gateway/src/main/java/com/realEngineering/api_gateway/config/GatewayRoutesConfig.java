@@ -17,6 +17,10 @@ import static org.springframework.web.servlet.function.RequestPredicates.path;
 @Configuration
 public class GatewayRoutesConfig {
 
+//    /api/products/slow
+//    no circuit breaker
+//    handled by bulkhead filter
+//    sent to load balancer
     @Bean
     @Order(0)
     public RouterFunction<ServerResponse> productSlowRoute() {
@@ -25,6 +29,10 @@ public class GatewayRoutesConfig {
                 .before(uri("http://product-load-balancer:80"))
                 .build();
     }
+//    /api/products/**
+//    sent to load balancer
+//    has circuit breaker
+//  if backend is down, send to fallback
 
     @Bean
     @Order(1)
